@@ -1,0 +1,99 @@
+name: Publish site and update AFL calendar
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      refresh_data:
+        description: Check AFL sources for new results before publishing
+        type: boolean
+        default: true
+  schedule:
+    - cron: '23 20 * * *'
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      pages: read
+    steps:
+      - name: Check out current main
+        uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: _afl_calendar/requirements.txt
+      - name: Install updater dependencies
+        run: python -m pip install -r _afl_calendar/requirements.txt
+      - name: Restore source download cache
+        id: cache
+        uses: actions/cache/restore@v5
+        with:
+          path: _afl_calendar/.cache
+          key: afl-source-v1-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: afl-source-v1-${{ runner.os }}-
+      - name: Test updater
+        run: python _afl_calendar/test_updater.py
+      - name: Check upstream and rebuild data
+        id: refresh
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.refresh_data)
+        run: python _afl_calendar/update_data.py --strict
+      - name: Save source download cache
+        if: always() && steps.refresh.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: _afl_calendar/.cache
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: Validate application and all scores
+        run: |
+          node --check afl-calendar/app.js
+          node _afl_calendar/test_core.cjs
+      - name: Commit changed game data
+        if: steps.refresh.outcome == 'success'
+        run: python _afl_calendar/persist_data.py
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+      - name: Build whole existing site with Jekyll
+        uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./
+          destination: ./_site
+      - name: Verify app assets survived the site build
+        run: |
+          test -s _site/afl-calendar/index.html
+          test -s _site/afl-calendar/data.json
+          test -s _site/afl-calendar/manifest.json
+          test -s _site/Teammates.html
+          test -s _site/uk-chasers/index.html
+      - name: Upload website artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy the site
+        id: deployment
+        uses: actions/deploy-pages@v4
