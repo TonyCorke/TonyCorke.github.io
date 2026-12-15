@@ -1,6 +1,6 @@
 (function(root){
 'use strict';
-const teamNames={'Sydney':'Sydney/South Melbourne','South Melbourne':'Sydney/South Melbourne','Western Bulldogs':'W Bulldogs/Footscray','Footscray':'W Bulldogs/Footscray','Kangaroos':'North Melbourne'};
+const teamNames={'Sydney':'Sydney/South Melbourne','Sydney Swans':'Sydney/South Melbourne','South Melbourne':'Sydney/South Melbourne','Western Bulldogs':'W Bulldogs/Footscray','Footscray':'W Bulldogs/Footscray','Kangaroos':'North Melbourne','North Melbourne Kangaroos':'North Melbourne'};
 function teamName(name){return teamNames[name]||name;}
 function matches(g,f){
  const home=teamName(g.home),away=teamName(g.away),team=teamName(f.team),opponent=teamName(f.opponent);
