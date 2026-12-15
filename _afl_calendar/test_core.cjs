@@ -52,3 +52,6 @@ assert.equal(matches(draw,{winningScore:'6'}),false);
 assert.equal(matches(draw,{losingScore:'6'}),false);
 assert.equal(matches({...g,hf:[0,0,0],af:[1,0,6]},{winningScore:'6',losingScore:'0'}),true);
 console.log('Passed: historical team aliases, month/day and winning/losing score filters, draws and zero scores.');
+
+assert.equal(teamName('Sydney Swans'),'Sydney/South Melbourne');
+assert.equal(teamName('North Melbourne Kangaroos'),'North Melbourne');
