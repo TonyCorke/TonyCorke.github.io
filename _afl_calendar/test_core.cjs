@@ -30,3 +30,25 @@ for(const g of games){
 }
 assert.ok(games.some(g=>g.season==='2022 S6'));assert.ok(games.some(g=>g.season==='2022 S7'));
 console.log('Passed: filter combinations, home/away reversal, inclusive margins, missing data, draw handling, leap-day mapping, validation and all '+games.length+' score records.');
+
+// Historical club aliases apply in either home/away position and in both filters.
+const {teamName}=require('../afl-calendar/core.js');
+for(const [a,b,name] of [['Sydney','South Melbourne','Sydney/South Melbourne'],['Western Bulldogs','Footscray','W Bulldogs/Footscray'],['North Melbourne','Kangaroos','North Melbourne']]){
+ for(const alias of [a,b]){
+  assert.equal(teamName(alias),name);
+  assert.equal(matches({...g,home:alias,away:'Carlton'},{team:name,opponent:'Carlton'}),true);
+  assert.equal(matches({...g,home:'Carlton',away:alias},{team:'Carlton',opponent:name}),true);
+ }
+}
+assert.equal(matches(g,{}),true);
+assert.equal(matches(g,{month:g.date.slice(5,7),day:g.date.slice(8,10)}),true);
+assert.equal(matches(g,{month:'1'}),false);
+assert.equal(matches(g,{day:'32'}),false);
+assert.equal(matches(g,{winningScore:String(Math.max(g.hf[2],g.af[2])),losingScore:String(Math.min(g.hf[2],g.af[2]))}),true);
+assert.equal(matches(g,{winningScore:'0'}),false);
+const draw={...g,hf:[1,0,6],af:[1,0,6]};
+assert.equal(matches(draw,{}),true);
+assert.equal(matches(draw,{winningScore:'6'}),false);
+assert.equal(matches(draw,{losingScore:'6'}),false);
+assert.equal(matches({...g,hf:[0,0,0],af:[1,0,6]},{winningScore:'6',losingScore:'0'}),true);
+console.log('Passed: historical team aliases, month/day and winning/losing score filters, draws and zero scores.');
