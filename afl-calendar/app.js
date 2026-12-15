@@ -6,8 +6,9 @@ let view={z:1,x:0,y:0},W=900,H=610,L=58,T=30,R=12,B=24,hover=null,kindex=0;
 const canvas=$('calendar'),ctx=canvas.getContext('2d'),fmt=new Intl.NumberFormat('en-AU');
 const dateText=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
 function options(id,values,first){let old=$(id).value;$(id).replaceChildren(new Option(first,''),...values.map(v=>new Option(v,v)));if(values.includes(old))$(id).value=old;}
+function competitionTeam(name){const canonical=teamName(name);return comp==='W'?({'Sydney/South Melbourne':'Sydney Swans','W Bulldogs/Footscray':'Western Bulldogs'}[canonical]||canonical):canonical;}
 function initCompetition(){
- base=data.games.filter(g=>g.comp===comp).map(g=>({...g,home:teamName(g.home),away:teamName(g.away)}));years=[...new Set(base.map(g=>g.year))].sort((a,b)=>b-a);
+ base=data.games.filter(g=>g.comp===comp).map(g=>({...g,home:competitionTeam(g.home),away:competitionTeam(g.away)}));years=[...new Set(base.map(g=>g.year))].sort((a,b)=>b-a);
  options('season',[...new Set(base.map(g=>g.season))].sort().reverse(),'All seasons');
  const teams=[...new Set(base.flatMap(g=>[g.home,g.away]))].sort();options('team',teams,'Any team');options('opponent',teams,'Any opponent');
  options('venue',[...new Set(base.map(g=>g.venue))].sort(),'Any venue');options('finalType',[...new Set(base.map(g=>g.finalType).filter(Boolean))].sort(),'Any final type');
