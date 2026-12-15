@@ -1,16 +1,17 @@
 'use strict';
 const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const {matches,dayIndex,validate}=AFLCore;
+const {matches,dayIndex,validate,teamName}=AFLCore;
 let data,comp='M',base=[],eligible=[],days=[],years=[],selected=null,page=0,active=false,filters={};
 let view={z:1,x:0,y:0},W=900,H=610,L=58,T=30,R=12,B=24,hover=null,kindex=0;
 const canvas=$('calendar'),ctx=canvas.getContext('2d'),fmt=new Intl.NumberFormat('en-AU');
 const dateText=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
 function options(id,values,first){let old=$(id).value;$(id).replaceChildren(new Option(first,''),...values.map(v=>new Option(v,v)));if(values.includes(old))$(id).value=old;}
 function initCompetition(){
- base=data.games.filter(g=>g.comp===comp);years=[...new Set(base.map(g=>g.year))].sort((a,b)=>b-a);
+ base=data.games.filter(g=>g.comp===comp).map(g=>({...g,home:teamName(g.home),away:teamName(g.away)}));years=[...new Set(base.map(g=>g.year))].sort((a,b)=>b-a);
  options('season',[...new Set(base.map(g=>g.season))].sort().reverse(),'All seasons');
  const teams=[...new Set(base.flatMap(g=>[g.home,g.away]))].sort();options('team',teams,'Any team');options('opponent',teams,'Any opponent');
  options('venue',[...new Set(base.map(g=>g.venue))].sort(),'Any venue');options('finalType',[...new Set(base.map(g=>g.finalType).filter(Boolean))].sort(),'Any final type');
+ for(const [id,fn] of [['winningScore',Math.max],['losingScore',Math.min]])options(id,[...new Set(base.filter(g=>g.hf[2]!==g.af[2]).map(g=>fn(g.hf[2],g.af[2])))].sort((a,b)=>a-b).map(String),'Any score');
  options('weekday',['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'],'Any day');
  $('coverage').textContent=years.length?`${Math.min(...years)}–${Math.max(...years)}`:'—';
  document.body.classList.toggle('women',comp==='W');$('men').setAttribute('aria-pressed',comp==='M');$('women').setAttribute('aria-pressed',comp==='W');
@@ -51,7 +52,7 @@ function draw(){
 }
 function resize(){const box=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1;W=box.width;H=box.height;canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw();}
 function zoom(factor,x=(W+L-R)/2,y=(H+T-B)/2){const nz=Math.max(1,Math.min(32,view.z*factor)),ratio=nz/view.z;view.x=(view.x-(x-L))*ratio+x-L;view.y=(view.y-(y-T))*ratio+y-T;view.z=nz;draw();}
-function hit(x,y){if(x<L||x>W-R||y<T||y>H-B)return null;const {cw,ch}=geom(),d=Math.floor((x-L-view.x)/cw),year=years[Math.floor((y-T-view.y)/ch)];return days.find(g=>g.x===d&&g.year===year)||null;}
+function hit(x,y){if(x<L||x>W-R||y<T||y>H-B)return null;const {cw,ch}=geom(),d=Math.floor((x-L-view.x)/cw),year=years[Math.floor((y-T-view.y)/ch)];const played=days.find(g=>g.x===d&&g.year===year);if(played)return played;if(!year||d<0||d>365)return null;const md=new Date(Date.UTC(2000,0,d+1)).toISOString().slice(5,10),date=`${year}-${md}`;if(new Date(date+'T12:00:00Z').toISOString().slice(0,10)!==date)return null;return{date,year,x:d,all:[],hits:[]};}
 function showTip(d,x,y){hover=d;const tip=$('tooltip');tip.hidden=!d;if(d){tip.textContent=`${dateText(d.date)} · ${d.all.length} played · ${d.hits.length} matching`;tip.style.left=Math.max(0,Math.min(x+14,W-255))+'px';tip.style.top=Math.max(0,Math.min(y+12,H-75))+'px';}draw();}
 const pointers=new Map();let drag=null,pinch=null;
 canvas.addEventListener('pointerdown',e=>{canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,[e.offsetX,e.offsetY]);drag={x:e.offsetX,y:e.offsetY,vx:view.x,vy:view.y,moved:false};if(pointers.size===2){const [a,b]=[...pointers.values()];pinch=Math.hypot(a[0]-b[0],a[1]-b[1]);drag.moved=true;}});
@@ -66,14 +67,14 @@ canvas.addEventListener('pointercancel',()=>{pointers.clear();drag=null;pinch=nu
 canvas.addEventListener('pointerleave',()=>{hover=null;$('tooltip').hidden=true;draw();});
 canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.002),e.offsetX,e.offsetY);},{passive:false});
 canvas.addEventListener('keydown',e=>{if(e.key==='+'||e.key==='='){e.preventDefault();zoom(1.5);}if(e.key==='-'){e.preventDefault();zoom(1/1.5);}if(e.key==='Escape'){selected=null;renderTable();draw();}if(['ArrowLeft','ArrowRight','Enter'].includes(e.key)){e.preventDefault();const ds=days.filter(d=>d.hits.length);if(!ds.length)return;kindex=Math.max(0,Math.min(ds.length-1,kindex+(e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0)));const d=ds[kindex];if(e.key==='Enter')selectDay(d.date);else{const {cw,ch}=geom();view.x=(W-L-R)/2-(d.x+.5)*cw;view.y=(H-T-B)/2-(years.indexOf(d.year)+.5)*ch;bounds();showTip(d,L+view.x+d.x*cw,T+view.y+years.indexOf(d.year)*ch);}}});
-function selectDay(date){selected=date;page=0;renderTable();draw();}
+function selectDay(date){selected=date;page=0;renderTable();draw();$('results-title').scrollIntoView({behavior:'smooth',block:'start'});}
 function renderTable(){
  const list=eligible.filter(g=>!selected||g.date===selected).slice().sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));const n=Number($('page-size').value),pages=Math.max(1,Math.ceil(list.length/n));page=Math.max(0,Math.min(page,pages-1));
  $('games').innerHTML=list.slice(page*n,(page+1)*n).map(g=>`<tr data-game="${esc(g.id)}"><td>${dateText(g.date)}</td><td>${esc(g.season)}<br><span class="hint">${esc(g.round)}</span></td><td>${esc(g.home)}</td><td class="score">${g.hf[2]} – ${g.af[2]}</td><td>${esc(g.away)}</td><td>${esc(g.venue)}</td><td><button data-game="${esc(g.id)}" aria-label="Details for ${esc(g.home)} versus ${esc(g.away)}, ${esc(g.date)}">Details</button></td></tr>`).join('')||'<tr><td colspan="7" class="empty">No games match these filters'+(selected?' on this date':'')+'. Try widening a margin range or resetting the filters.</td></tr>';
  $('page-info').textContent=list.length?`${fmt.format(page*n+1)}–${fmt.format(Math.min((page+1)*n,list.length))} of ${fmt.format(list.length)} · page ${page+1} of ${pages}`:'0 games';
  $('previous').disabled=page===0;$('next').disabled=page>=pages-1;$('clear-day').hidden=!selected;
  $('results-title').textContent=selected?dateText(selected):'Matching games';$('selection-label').textContent=selected?'Selected: '+dateText(selected):'All matching dates';
- $('results-note').textContent=selected?'Only games matching every active filter are listed.':'Choose a day in the calendar, or browse every matching game here.';
+ $('results-note').textContent=selected?(active?'Only games matching every active filter are listed.':'All games played on this date are listed.'):'Choose a day in the calendar, or browse every matching game here.';
 }
 const scoreText=s=>s?`${s[0]}.${s[1]} (${s[2]})`:'Unavailable';
 function details(id){const g=base.find(g=>g.id===id);if(!g)return;let periods=Math.max(g.hq.length,g.aq.length);
