@@ -34,16 +34,25 @@ class Cache:
             # The AFL API supplies ETags but may ignore conditional GETs.
             # Check HEAD first so an identical validator avoids its full body.
             if body.exists() and (meta.get('etag') or meta.get('modified')):
-                head = requests.head(url, headers=hdr, timeout=30, allow_redirects=True)
-                same = (head.headers.get('ETag') == meta['etag'] if meta.get('etag')
-                        else head.headers.get('Last-Modified') == meta.get('modified'))
-                if head.status_code == 304 or (head.status_code == 200 and same):
-                    self.stats['unchanged'] += 1
-                    return body.read_bytes()
-            # Conditional GET is an atomic freshness check: 304 has no data body.
+                try:
+                    head = requests.head(url, headers=hdr, timeout=6, allow_redirects=True)
+                except requests.RequestException:
+                    # HEAD is optional. A conditional GET can still verify the cache.
+                    head = None
+                if head is not None:
+                    same = (head.headers.get('ETag') == meta['etag'] if meta.get('etag')
+                            else head.headers.get('Last-Modified') == meta.get('modified'))
+                    if head.status_code == 304 or (head.status_code == 200 and same):
+                        self.stats['unchanged'] += 1
+                        return body.read_bytes()
             for attempt in range(3):
-                r = requests.get(url, headers=hdr, timeout=45)
-                if r.status_code not in (429, 500, 502, 503, 504): break
+                try:
+                    r = requests.get(url, headers=hdr, timeout=(6, 15))
+                    if r.status_code not in (429, 500, 502, 503, 504) or attempt == 2:
+                        break
+                except (requests.Timeout, requests.ConnectionError):
+                    if attempt == 2:
+                        raise
                 time.sleep(2 ** attempt)
             if r.status_code == 304 and body.exists():
                 self.stats['unchanged'] += 1
@@ -58,6 +67,7 @@ class Cache:
             return content
         except requests.RequestException as exc:
             if body.exists():
+                print(f'Could not verify {url}: {type(exc).__name__}: {exc}', flush=True)
                 self.stats['stale'] += 1
                 self.warnings.append(f'Using cached response: {url}: {exc}')
                 return body.read_bytes()
